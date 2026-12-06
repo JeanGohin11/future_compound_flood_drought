@@ -30,6 +30,13 @@ files = {"historical": "Data/historical_flood_drought_dis>100.nc",
          "ssp126": "Data/ssp126_drought_flood_dis>100.nc",
          "ssp370": "Data/ssp370_drought_flood_dis>100.nc"}
 
+# Input variant: "" = published flood-drought files; "strictSMD" = strict soil-moisture drought re-identification
+# (Data/{scenario}_flood_drought_strictSMD.nc, from strict_smd_reidentification.py)
+VARIANT = os.environ.get("SEVCOMP_VARIANT", "")
+if VARIANT:
+    files = {s: f"Data/{s}_flood_drought_{VARIANT}.nc" for s in files}
+TAG = f"_{VARIANT}" if VARIANT else ""
+
 # Optional spatial subset for testing, e.g. SEVCOMP_SUBSET="200:260,300:360" (lat slice, lon slice as indices)
 SUBSET = os.environ.get("SEVCOMP_SUBSET")
 
@@ -230,14 +237,14 @@ def process(scenario, path, historical_cum=None):
     encoding = {var: {"zlib": True, "complevel": 4} for var in out.data_vars}
     suffix = "_subset" if SUBSET else ""
     with ProgressBar(), dask.config.set(scheduler="threads", num_workers=NUM_WORKERS):
-        out.to_netcdf(f"Data/{scenario}_severity_components{suffix}.nc", encoding=encoding)
+        out.to_netcdf(f"Data/{scenario}_severity_components{TAG}{suffix}.nc", encoding=encoding)
 
     return {k: v.rename({"time": "time_historical"}) for k, v in cum.items()}
 
 
 if __name__ == "__main__":
     historical_cum = process("historical", files["historical"])
-    for scenario in ["ssp126", "ssp370"]:
+    for scenario in os.environ.get("SEVCOMP_FUTURES", "ssp126,ssp370").split(","):
         try:
             process(scenario, files[scenario], historical_cum)
         except OSError as err:  # e.g. the truncated ssp126 file on Zenodo

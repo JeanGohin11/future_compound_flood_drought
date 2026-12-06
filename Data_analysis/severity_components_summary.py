@@ -23,14 +23,17 @@ import xarray as xr
 SCENARIOS = ["historical", "ssp126", "ssp370"]
 EVENT_TYPES = ["D&F", "DtoF", "FtoD"]
 SUFFIX = "_subset" if os.environ.get("SEVCOMP_SUBSET") else ""
+VARIANT = os.environ.get("SEVCOMP_VARIANT", "")  # "" or "strictSMD"
+TAG = f"_{VARIANT}" if VARIANT else ""
 OUT_DIR = "Data"
 LAT_BLOCK = 30
 TIE_THRESHOLD = 0.5  # event flagged when >50% of its soil-drought days have a soil-moisture deficit of exactly 0
 
 
-def load_events(scenario):
+def load_events(scenario, tag=None):
     """Flatten one scenario's padded event arrays into a DataFrame (one row per event)."""
-    full = xr.open_dataset(f"Data/{scenario}_severity_components{SUFFIX}.nc")
+    tag = TAG if tag is None else tag
+    full = xr.open_dataset(f"Data/{scenario}_severity_components{tag}{SUFFIX}.nc")
     frames = []
     # read in latitude blocks: each full variable is ~1.5 GB in memory
     for i0 in range(0, full.sizes["lat"], LAT_BLOCK):
@@ -94,7 +97,7 @@ def ranking(means):
 def main():
     scenarios = os.environ.get("SEVCOMP_SCENARIOS", ",".join(SCENARIOS)).split(",")
     df = pd.concat([load_events(s) for s in scenarios
-                    if os.path.exists(f"Data/{s}_severity_components{SUFFIX}.nc")], ignore_index=True)
+                    if os.path.exists(f"Data/{s}_severity_components{TAG}{SUFFIX}.nc")], ignore_index=True)
     if df.empty:
         sys.exit("No component files found in Data/.")
     df = add_derived(df)
@@ -111,7 +114,7 @@ def main():
                 .mul(100).round(1).unstack(fill_value=0))
     makeup["n_events"] = df.groupby(["scenario", "type"]).size()
     print("=== 1. Drought makeup of CFD events (% of events) ===\n", makeup, "\n")
-    makeup.to_csv(f"{OUT_DIR}/sevcomp_makeup{SUFFIX}.csv")
+    makeup.to_csv(f"{OUT_DIR}/sevcomp_makeup{TAG}{SUFFIX}.csv")
 
     # 2. Component statistics (only where present), per type and per transition class
     comps = ["P_F", "P_HD", "P_SMD"]
@@ -121,7 +124,7 @@ def main():
           by_type.round(3), "\n")
     print(by_class.round(3), "\n")
     pd.concat({"all": by_type, "by_class": by_class.reset_index("lag_class")}).to_csv(
-        f"{OUT_DIR}/sevcomp_components{SUFFIX}.csv")
+        f"{OUT_DIR}/sevcomp_components{TAG}{SUFFIX}.csv")
 
     # 3. ECSI variants and ranking, for all events and without events whose soil-moisture drought is mostly
     #    zero-deficit days (soil moisture tied with the threshold, see section 5)
@@ -139,14 +142,14 @@ def main():
                                   **{f"mean_{t}": round(m, 3) for t, m in means.items()}})
     ranks = pd.DataFrame(rank_rows)
     print(ranks.to_string(index=False), "\n")
-    ecsi.to_csv(f"{OUT_DIR}/sevcomp_ecsi_variants{SUFFIX}.csv")
-    ranks.to_csv(f"{OUT_DIR}/sevcomp_ecsi_rankings{SUFFIX}.csv", index=False)
+    ecsi.to_csv(f"{OUT_DIR}/sevcomp_ecsi_variants{TAG}{SUFFIX}.csv")
+    ranks.to_csv(f"{OUT_DIR}/sevcomp_ecsi_rankings{TAG}{SUFFIX}.csv", index=False)
 
     # 4. Like-for-like: compare types within the same drought makeup
     lfl = (df.groupby(["scenario", "makeup", "type"])[["ECSI_original", "ECSI_present", "P_F"]]
              .agg(["mean", "median", "count"]))
     print("=== 4. Like-for-like comparison within drought-makeup groups ===\n", lfl.round(3), "\n")
-    lfl.to_csv(f"{OUT_DIR}/sevcomp_like_for_like{SUFFIX}.csv")
+    lfl.to_csv(f"{OUT_DIR}/sevcomp_like_for_like{TAG}{SUFFIX}.csv")
 
     # 5. Diagnostic: soil-moisture droughts made (mostly) of days where soil moisture equals the monthly 15th
     #    percentile exactly (deficit = 0). This happens when soil moisture is pinned at one value (e.g. saturation)
@@ -161,8 +164,8 @@ def main():
                    .agg(["mean", "size"]).rename(columns={"mean": "share_tied", "size": "n_events"}))
     print("=== 5. Events whose soil-moisture drought is mostly zero-deficit days (tied with threshold) ===\n",
           tie_share, "\n\n", by_band.round(3), "\n")
-    tie_share.to_csv(f"{OUT_DIR}/sevcomp_smd_ties{SUFFIX}.csv")
-    by_band.to_csv(f"{OUT_DIR}/sevcomp_smd_ties_by_latband{SUFFIX}.csv")
+    tie_share.to_csv(f"{OUT_DIR}/sevcomp_smd_ties{TAG}{SUFFIX}.csv")
+    by_band.to_csv(f"{OUT_DIR}/sevcomp_smd_ties_by_latband{TAG}{SUFFIX}.csv")
 
 
 if __name__ == "__main__":
